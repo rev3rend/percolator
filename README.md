@@ -6,7 +6,7 @@ Custom firmware for the **M-VAVE FM-1** pocket synthesizer, version 1.0
 ([release](https://github.com/rev3rend/percolator/releases/tag/v1.0)). Every milestone of the spec is built, tested
 on the host and in the browser emulator, and running on a real FM-1. The full description: [docs/SPEC.md](docs/SPEC.md).
 
-**Try it in your browser:** [the Percolator emulator](https://claude.ai/artifact/MTT231c1nvNQsW93vnyYGh): press
+**Try it in your browser:** [the Percolator emulator](https://rev3rend.github.io/percolator/webapp/emu/): press
 *Switch on*, then play the pads (or your computer keyboard: <kbd>Z</kbd>–<kbd>/</kbd> and <kbd>Q</kbd>–<kbd>P</kbd>);
 PLAY runs the factory pattern, PRESETS picks another.
 
