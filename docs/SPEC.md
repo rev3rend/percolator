@@ -101,7 +101,7 @@ shows SOLO (any track soloed) or MUTE (any muted); the footer and the TRACK view
 | REC | live record on / off (pads into the current pattern while running, quantized; with nudge from the timing once nudge exists) |
 | SEQ | PLAY mode ↔ STEP mode |
 | EDIT | held: the next key selects a track; held + SAVE twice within 2.5 s = clear the selected track's steps |
-| HOME | the main screen; pressed again on it, cycles GRID (all tracks) → TRACK (selected track zoomed) → SONG → GRID |
+| HOME | the main screen; pressed again on it, cycles GRID (all tracks) → TRACK (selected track zoomed) → SONG → GRID. Held 0.5 s within 3 s of power-on: MIDI ONLY (see *USB audio*) |
 | SAVE | the SAVE screen: save the pattern / kit / song to a slot (PRESETS picks the slot, SAVE confirms, HOME cancels) |
 | FX | the FX page(s) |
 | ENV | the selected track's pages, in turn: SOUND (its four parameters), TRACK (mix), TRACK 2 (length, divide, mute, solo) |
@@ -182,7 +182,9 @@ FX 4 REVERB: SIZE, DAMPING, LEVEL, and MASTER (the kit's output level). All are 
 
 ### GLOBAL page (GLO)
 
-GLOBAL 3: KIT FOLLOWS PATTERN (on / off, default on) and FACTORY RESTORE (SAVE: see "What is stored").
+GLOBAL 3: KIT FOLLOWS PATTERN (on / off, default on), FACTORY RESTORE (SAVE: see "What is stored"), OUTPUT
+(INTERNAL / USB / BOTH, default BOTH) and SCREEN OUT (on / off, default off): see *USB audio*. Leaving GLOBAL 3 keeps
+what changed, as GLOBAL and GLOBAL 2 do.
 GLOBAL: MIDI channel (1..16, OMNI), base note (default 53 = F3), CLOCK source (INT / EXT / AUTO), TRS MIDI IN (on / off,
 default on); GLOBAL 2: CLOCK OUT (on / off), MIDI OUT (on / off: notes, CCs, Program Change), and the CPU meter (read-only rows): CPU LOAD, the
 audio ISR's average share of its 2.9 ms half (the platform's `audio_cpu_q8`, ~93 ms), and CPU PEAK, the worst single
@@ -317,7 +319,7 @@ pool: 371 KB of 391 KB with the delay's lines): changing patterns is a pointer s
 
 | Record (slot) | Count | Contents |
 | --- | --- | --- |
-| Settings (0) | 1 | global pages, last pattern / kit / song, screen choices, KIT FOLLOWS PATTERN (appended) |
+| Settings (0) | 1 | global pages, last pattern / kit / song, screen choices, KIT FOLLOWS PATTERN, OUTPUT, SCREEN OUT (appended; an older record: BOTH, off) |
 | Patterns (1..32) | 32 | 23 tracks × 16 steps × ~7 bytes (trig / accent / condition, probability, ratchet + nudge, 4 locks) ≈ 2.6 KB, per-track length, divide, mute, solo, the pattern's tempo and swing, and (appended 2026-11-27) the kit saved with it |
 | Kits (33) | 12 in one record | each kit in a fixed 256-byte stride (a kit that grows keeps every kit in place) and a mask of the kits saved; per track the four parameters, level, pan; the FX settings. Kept in RAM as stored, so saving one kit never stores another's unsaved edits |
 | Songs (34) | 8 in one record | up to 64 × (pattern, repeats), loop flag |
@@ -397,6 +399,23 @@ records (a pattern saved later into P17..P21 replaces the old records there).
   `percolator-X.Y.fwsc`. A host that knew the unit as "Felucca" (or an earlier firmware's name) may show the new
   name only after the cable is plugged in again; a DAW must select the new port (and enable sync on it for the
   clock: many hide clock by default).
+
+## USB audio
+
+The FM-1 is also a class-compliant USB audio input (Felucca's, `firmware/src/usb.c`): 4 channels, 16-bit, 44.1 kHz.
+
+- **Channels 1–2:** the mix at the kit's MASTER (FX 4), through the same soft limit, but before the MASTER pot (the
+  pot sets the speaker only). GLOBAL 3's OUTPUT: INTERNAL (the speaker only; the stream sends silence), USB (the
+  stream only; the speaker silent), BOTH (the default).
+- **Channels 3–4:** with GLOBAL 3's SCREEN OUT on, a copy of the screen at 6 frames a second
+  (`firmware/src/scrout.c`, [docs/SCREEN_STREAM.md](SCREEN_STREAM.md)); its palette is the theme's 16 colours. Off
+  (the default): zeros. Never to a speaker: it is full-scale data. In Max,
+  [fm1screen](https://github.com/rev3rend/fm1screen)'s `fm1.screen~` shows it. The screen's 28 800-byte copy is in
+  RAM (`FELUCCA_SCROUT_RAM`: the pool is full), the USB block in the pool.
+- HOME's top line shows `USB` while a computer records, `USB !n` after n glitches, `MIDI ONLY` in the safe mode.
+- **MIDI ONLY:** HOME held 0.5 s within 3 s of power-on: the plain MIDI device (Felucca 1.0's descriptors) until
+  power-off, for a computer that does not get on with the audio function.
+- A flash write (a SAVE, settings kept on leaving a page) stalls the chip and the stream for a moment.
 
 ## The repository and the web
 

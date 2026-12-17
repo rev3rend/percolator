@@ -19,8 +19,14 @@
 #ifndef FELUCCA_UART
 #define FELUCCA_UART 1           /* TRS MIDI IN on UART1 / PH8 */
 #endif
-#define FELUCCA_CDC 0            /* (Felucca's serial console and USB audio input need its app; not in the kit) */
-#define FELUCCA_UAC 0
+#define FELUCCA_CDC 0            /* (Felucca's serial console needs its app; not in the kit) */
+/* Percolator: Felucca's USB audio input (usb.c), the FM-1 as a class-compliant 16-bit stereo source at 44.1 kHz
+ * only (as Blue Vocoder): the app feeds it before MASTER (sound.c, uac_tap) */
+#define FELUCCA_UAC 1
+#define FELUCCA_UAC_48K 0
+#define FELUCCA_UAC_CH 4         /* 4 channels: 1-2 the sound (L R), 3-4 the screen (scrout.c) */
+#define FELUCCA_SCROUT 1         /* the screen as audio on channels 3-4 (scrout.c, docs/SCREEN_STREAM.md) */
+#define FELUCCA_SCROUT_RAM 1     /* its 28 800-byte copy in RAM: the pool is full (patterns, kits, the effects' lines) */
 #ifndef FELUCCA_ID
 #define FELUCCA_ID "FM-1_900"    /* package identity (build.py: the .fwsc marker string); the installers check it */
 #endif
@@ -56,6 +62,9 @@
 
 /* ------------------------------------------------- audio, flash, update --- */
 #include "../app/app.h"
+#if FELUCCA_SCROUT
+#include "scrout.c"              /* (after gfx.c: the palette; after app.h: app_redraw) */
+#endif
 #include "audio.c"
 #if FELUCCA_FLASH
 #include "fm1_flash.h"

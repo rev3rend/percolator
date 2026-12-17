@@ -809,6 +809,39 @@ static void voice_render(uint32_t t, int32_t *mix, uint32_t n, int32_t gl, int32
         voice_silence(t);                        /* rung out: exact silence from here */
 }
 
+/* the master's soft limit (LIM_KNEE): straight to the knee, then bent to meet full scale */
+static inline int32_t snd_limit(int32_t s)
+{
+    int32_t a = s < 0 ? -s : s, e = a - LIM_KNEE;
+    if (e > 0) {
+        a = e >= 32768 ? 32767 : LIM_KNEE + e - (e * e >> 16);
+        a = a > 32767 ? 32767 : a;               /* (the knee's top is 32768: one over) */
+    }
+    return s < 0 ? -a : a;
+}
+
+#if FELUCCA_UAC
+/* the USB audio stream (usb.c: Felucca's input, the FM-1 as a 16-bit source): the mix at the kit's MASTER alone, so
+ * the computer gets it whatever the MASTER pot does to the speaker (as Solinaesque, "before MASTER"), through the same
+ * limit; channels 3-4 the screen (scrout.c), raw */
+#define USB_C FELUCCA_UAC_CH
+static int32_t snd_usb[USB_C * CTL] __attribute__((section(".pool")));   /* (RAM is near its headroom: the screen's
+                                                                          * copy is there, scrout.c) */
+static __attribute__((noinline)) void snd_usb_tap(const int32_t *mix, uint32_t n, int32_t vmaster)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        snd_usb[USB_C * i] = snd_limit(mix[2u * i] * vmaster >> 8);
+        snd_usb[USB_C * i + 1u] = snd_limit(mix[2u * i + 1u] * vmaster >> 8);
+    }
+#if USB_C == 4 && FELUCCA_SCROUT
+    so_block(&snd_usb[2], USB_C, n);             /* channels 3-4: the screen, raw: not MASTER or OUTPUT; never to a
+                                                  * speaker (full-scale data) */
+#endif
+    uac_tap(snd_usb, n);
+}
+#endif
+
 static void app_audio(int32_t *out, uint32_t n)
 {
     static int32_t mix[2u * CTL];
@@ -926,6 +959,8 @@ static void app_audio(int32_t *out, uint32_t n)
     for (i = 0; i < 2u * n; i++)
         mix[i] = 0;
     master = snd.master_q8 * kit.fx[FX_MASTER] * 655 >> 16;   /* 0..256 (x / 100 as x 655 >> 16) */
+    if (set.output == OUT_USB)                   /* GLOBAL 3's OUTPUT: USB alone, the speaker silent */
+        master = 0;
     act = snd.active;
     while (act) {
         uint32_t k = (uint32_t)__builtin_ctz(act);
@@ -939,14 +974,12 @@ static void app_audio(int32_t *out, uint32_t n)
     snd.active_pub = snd.active;
     if (fx_any())                                /* the effects chain (skipped, at no cost, when all are off) */
         fx_block(mix, n, STEP_UNITS / cur_bpm2());
-    for (i = 0; i < 2u * n; i++) {               /* the master level, then the soft limit to Q15 */
-        int32_t s = mix[i] * master >> 8, a = s < 0 ? -s : s, e = a - LIM_KNEE;
-        if (e > 0) {
-            a = e >= 32768 ? 32767 : LIM_KNEE + e - (e * e >> 16);
-            a = a > 32767 ? 32767 : a;           /* (the knee's top is 32768: one over) */
-        }
-        out[i] = s < 0 ? -a : a;
-    }
+    for (i = 0; i < 2u * n; i++)                 /* the master level, then the soft limit to Q15 */
+        out[i] = snd_limit(mix[i] * master >> 8);
+#if FELUCCA_UAC
+    if (uac.feed)                                /* a host records (usb.c's ring): the kit's MASTER, not the pot */
+        snd_usb_tap(mix, n, set.output == OUT_INTERNAL ? 0 : 256 * kit.fx[FX_MASTER] * 655 >> 16);
+#endif
 }
 
 static void app_audio_stop(void) { snd.stop_req = 1; }

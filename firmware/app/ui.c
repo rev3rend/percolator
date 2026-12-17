@@ -23,6 +23,8 @@
 #define CPU_WIN_MS 2000u         /* the peak: the worst half of this window and the one before */
 #define CPU_HALF_US ((uint32_t)HALF_FRAMES * 1000000u / FS)   /* 2902 us: the time an audio half may take */
 #define CPU_HOT 80u              /* % above which the meter turns red */
+#define SAFE_WINDOW_MS 3000u     /* HOME pressed within this long after power-on and held (HOLD_MS): the safe mode, the
+                                  * plain USB MIDI device until power-off (usb.c usb_uac_switch; as Solinaesque) */
 
 /* the GRID's geometry */
 #define G_TOP 22
@@ -84,6 +86,7 @@ static struct {
     uint8_t name_cur;            /* its cursor, 0..NAME_LEN - 1 */
     uint8_t name_default;        /* it is the suggested name (follows the slot until edited) */
     uint8_t cpu_win, cpu_prev;   /* the worst half (%) of this window and of the one before */
+    uint32_t boot_ms;            /* fm1_ms at ui_init (the safe mode's window) */
 } ui;
 
 static void msg(const char *s)
@@ -102,6 +105,36 @@ static void msg2(const char *a, const char *b)
 static const char *msg_now(void) { return (int32_t)(ui.msg_until - fm1_ms) > 0 ? ui.msg : ""; }
 
 static uint32_t fnv(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+
+/* the USB audio stream's glitches since it started (usb.c: ring empty, ring full, a frame the host found empty): 0 is
+ * a clean stream */
+static uint32_t usb_glitches(void)
+{
+    static uint32_t starts = 0xFFFFFFFFu, base;
+    uint32_t all = uac.underruns + uac.overruns + uac.missed;
+    if (uac.starts != starts) {
+        starts = uac.starts;
+        base = all;
+    }
+    return all - base;
+}
+
+/* the USB state for HOME's top line: "MIDI ONLY" (the safe mode), "USB" while a host records ("USB !n": n glitches),
+ * else "" */
+static void usb_text(char *b, unsigned max)
+{
+    b[0] = 0;
+    if (!usb_uac_on)
+        str_cpy(b, "MIDI ONLY", max);
+    else if (uac.alt && uac.flowing) {
+        uint32_t g = usb_glitches();
+        str_cpy(b, "USB", max);
+        if (g) {
+            str_cpy(b + str_len(b), " !", max - str_len(b));
+            fmt_int(b + str_len(b), (int32_t)(g > 999u ? 999u : g));
+        }
+    }
+}
 static uint32_t fnv_s(uint32_t h, const char *s)
 {
     while (*s)
@@ -321,8 +354,8 @@ static void save_store(void)
 
 static void page_open(uint32_t page)
 {
-    if (ui.page != page && ui.set_dirty && (ui.page == PG_GLO || ui.page == PG_GLO2 || ui.page == PG_TIME ||
-                                             ui.page == PG_RANDOM))
+    if (ui.page != page && ui.set_dirty && (ui.page == PG_GLO || ui.page == PG_GLO2 || ui.page == PG_GLO3 ||
+                                             ui.page == PG_TIME || ui.page == PG_RANDOM))
         settings_keep();                         /* leaving a settings page: keep what changed */
     ui.page = (uint8_t)page;
     ui.saving = 0;
@@ -381,6 +414,9 @@ static void draw_head(void)                      /* HOME's top line: pattern, qu
         left = cv_text(x + 6, 4, &AF_S, b, (fm1_ms / 250u) & 1u ? T_ACCENT : T_MID);
     }
     x = 234;                                     /* the state from the right, then the tempo in what is left */
+    usb_text(t, sizeof t);                       /* USB, USB !n, MIDI ONLY: rightmost */
+    if (t[0])
+        x = cv_text_r(x, 4, &AF_S, t, t[0] == 'M' || t[3] ? T_REC : T_MID, T_BG) - 6;
     if (snd.running_pub)
         x = cv_text_r(x, 4, &AF_S, "RUN", T_ACCENT, T_BG) - 6;
     else
@@ -1069,6 +1105,11 @@ static void ui_draw(void)
     h = fnv(fnv(h, snd.ext_pub), snd.ext_pub ? snd.ext_bpm2_pub : 0u);
     h = fnv(fnv(fnv(h, kit_index()), snd.song_on_pub), snd.song_on_pub ? snd.song_e_pub + 64u * song_n_shown() : 0u);
     h = fnv(fnv(fnv(h, (uint32_t)panel_held(B_ARP)), solo_any()), any_mute());
+    {
+        char u[12];
+        usb_text(u, sizeof u);
+        h = fnv_s(h, u);
+    }
     if (h != ui.sig[0])
         draw_head();
     ui.sig[0] = h;
@@ -1241,7 +1282,8 @@ static void ui_encoders(void)
             if (!p->name || K_READONLY(p->kind))
                 continue;
             pv_set(ui.page, r, sel(), pv_get(ui.page, r, sel()) + (p->kind == K_BPM2 ? 2 * s : s));
-            if (ui.page == PG_TIME || ui.page == PG_RANDOM || ui.page == PG_GLO || ui.page == PG_GLO2)
+            if (ui.page == PG_TIME || ui.page == PG_RANDOM || ui.page == PG_GLO || ui.page == PG_GLO2 ||
+                ui.page == PG_GLO3)
                 ui.set_dirty = 1;
             if (ui.page == PG_GLO && r == 0u)
                 snd.silence_req = 1;             /* notes out on the old channel must not hang */
@@ -1481,6 +1523,10 @@ static void ui_buttons(void)
             button_press(b);
         } else if (down && !ui.held_fired[b] && fm1_ms - ui.down_ms[b] >= HOLD_MS) {
             ui.held_fired[b] = 1;
+            if (b == B_HOME && ui.down_ms[b] - ui.boot_ms < SAFE_WINDOW_MS && usb_uac_on) {
+                usb_uac_switch(0);               /* the safe mode: no audio function, MIDI (and updates) only */
+                msg("USB: MIDI ONLY (AUDIO OFF)");
+            }
         }
     }
     ui.last_buttons = now;
@@ -1550,6 +1596,7 @@ static void ui_init(void)
     snd.pad_mask = PAD_MASK;
     ui.splash_until = fm1_ms + SPLASH_MS;
     ui.cpu_late0 = felucca_dbg.late;             /* (.noinit: it counts across resets; the meter counts from here) */
+    ui.boot_ms = fm1_ms;
 }
 
 static void ui_frame(void)
@@ -1564,6 +1611,7 @@ static void ui_frame(void)
     ui_keys();
     ui_encoders();
     ui_master();
+    so_set_on(set.screen_out);                   /* GLOBAL 3's SCREEN OUT: the screen on USB channels 3-4 */
     cpu_update();
     ui_leds();
     ui_draw();

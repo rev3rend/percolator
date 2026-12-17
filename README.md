@@ -34,6 +34,11 @@ Edge, over USB), or `python3 tools/fm1_install.py percolator-1.0.fwsc` (needs `m
   step, knob, pattern and message is spoken in full words. The FM-1 stays silent on USB until a reader asks. A
   MIDItoSpeech device file for [synthaccess](https://github.com/IDMNYU/synthaccess) speaks what it sends:
   [docs/synthaccess/](docs/synthaccess/) (how to use it).
+- **USB audio:** the FM-1 is also a 4-channel USB audio input. Channels 1–2 are the mix, at the kit's MASTER but
+  before the MASTER pot; GLOBAL 3's OUTPUT (knob 3) sends it to the speaker, USB or both. With SCREEN OUT (knob 4)
+  on, channels 3–4 carry the screen ([docs/SCREEN_STREAM.md](docs/SCREEN_STREAM.md)):
+  [fm1screen](https://github.com/rev3rend/fm1screen)'s `fm1.screen~` shows it in Max. Never send channels 3–4 to a
+  speaker. Holding HOME in the first 3 seconds after power-on makes it a plain MIDI device until it is switched off.
 - Shows up over USB as "Percolator FM-1".
 
 The sound models are Perry Cook's PhISEM, from the `Shakers` class of the

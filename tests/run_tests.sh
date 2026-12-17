@@ -9,7 +9,7 @@
 # PLATFORM (from Felucca / M-Vave-OP1, the code that decides whether a bad image can still be replaced):
 #   input        the key / button debounce and encoders of hal/fm1_input.h against a simulated scan (input_test.c)
 #   TRS MIDI     the running-status parser (midi_uart.c) and usb.c's SysEx frames (midi_uart_test.c)
-#   USB          the descriptors of this build (MIDI only: no console, no audio input) (usb_desc_test.c)
+#   USB          the descriptors of this build (MIDI + the audio input at 44.1 kHz, 4 channels, no console; and at 2) (usb_desc_test.c)
 #   update       ota.c's M-UPGRADE entry with this build's package against a fake updater and a simulated NOR
 #                (ota_test.c); the update loader installing this build over another app (ldr_test.c); the
 #                installer CLI against a simulated FM-1, including the return to official V15 (install_test.py)
@@ -50,8 +50,10 @@ run "keys and buttons: fast press, long release, bouncy contacts (one note each)
 $CC -o "$OUT/midi_uart_test" tests/midi_uart_test.c
 run "TRS MIDI parser, USB SysEx frames" "$OUT/midi_uart_test"
 
-$CC -DT_CDC=0 -DT_UAC=0 -DT_LAYOUT=0 -DT_ON=1 -DT_48K=1 -o "$OUT/usb_desc_test" tests/usb_desc_test.c
-run "USB descriptors: MIDI only (no console, no audio input)" "$OUT/usb_desc_test"
+$CC -DT_CDC=0 -DT_UAC=1 -DT_LAYOUT=0 -DT_ON=1 -DT_48K=0 -DT_ASF=1 -DT_CH=4 -o "$OUT/usb_desc_test" tests/usb_desc_test.c
+run "USB descriptors: MIDI + audio input (44.1 kHz, 4 channels), no console" "$OUT/usb_desc_test"
+$CC -DT_CDC=0 -DT_UAC=1 -DT_LAYOUT=0 -DT_ON=1 -DT_48K=0 -DT_ASF=1 -DT_CH=2 -o "$OUT/usb_desc_test2" tests/usb_desc_test.c
+run "USB descriptors: the same at 2 channels (Felucca's bytes)" "$OUT/usb_desc_test2"
 
 $CC -w -DOWN_PKG=1 -o "$OUT/ota_test" tests/ota_test.c
 run "M-UPGRADE entry (own loader)" "$OUT/ota_test" build/firmware.fwsc
@@ -73,6 +75,13 @@ run "ISR budget: target cost of the audio and scan ISRs (pi32v2 disassembly)" py
 # shellcheck disable=SC2086
 $CC $APP_FLAGS -o "$OUT/app_test" tests/app_test.c -lm
 run "app: screens, layout, LEDs, its record in flash, sound, MIDI, the reader (build/shots/)" "$OUT/app_test"
+scrout_ref() {                           # the reference decoder on the app test's capture: two whole frames or more
+    r=$(python3 tools/scrout_decode.py build/screen_stream.wav "$OUT/screen") || return 1
+    echo "$r"
+    echo "$r" | grep -Eq "^channel 3: [2-9][0-9]* blocks, 0 failed" && echo "$r" | grep -Eq "^channel 4: [2-9][0-9]* blocks, 0 failed" &&
+        echo "$r" | grep -Eq "^[2-9][0-9]* whole frames"
+}
+run "screen stream: the reference decoder (tools/scrout_decode.py) reads the app test's capture" scrout_ref
 $CC $APP_FLAGS -o "$OUT/gen_synthaccess" tools/gen_synthaccess.c -lm
 run "MIDItoSpeech sidecar: current, its CCs and patterns as the firmware sends them" python3 tests/synthaccess_check.py \
     "$OUT/gen_synthaccess" docs/synthaccess/Percolator.json firmware/app/sound.c

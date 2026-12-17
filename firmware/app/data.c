@@ -214,6 +214,8 @@ static void kit_default(kit_t *q)
 
 /* ------------------------------------------------------------ settings --- */
 enum { CLK_INT, CLK_EXT, CLK_AUTO };
+enum { OUT_INTERNAL, OUT_USB, OUT_BOTH, NOUTS };   /* GLOBAL 3's OUTPUT: the speaker, the USB audio input, both */
+static const char *const OUT_NAME[NOUTS] = {"INTERNAL", "USB", "BOTH"};
 typedef struct {
     uint8_t ver;
     uint8_t midi_ch;             /* 0 = OMNI, 1..16 */
@@ -229,6 +231,8 @@ typedef struct {
     uint8_t view;                /* HOME: 0 GRID, 1 TRACK */
     uint8_t sel;                 /* the selected track */
     uint8_t kit_follow;          /* (appended 2026-11-27) a pattern starting brings its kit: 1 on, 0 off */
+    uint8_t output;              /* (appended 2026-12-17) OUT_*: where the sound goes (an older record: BOTH) */
+    uint8_t screen_out;          /* (appended 2026-12-17) 0 / 1: the screen on USB audio channels 3-4 (scrout.c) */
 } settings_t;
 #define SET_VER 1u
 #define NREP 4u
@@ -247,6 +251,7 @@ static void set_default(void)
     set.bias = 50;
     set.density = 25;
     set.kit_follow = 1;
+    set.output = OUT_BOTH;
 }
 
 static void set_check(void)
@@ -270,6 +275,8 @@ static void set_check(void)
     set.view = set.view > 1u ? 0u : set.view;
     set.sel = set.sel >= NT ? 0u : set.sel;
     set.kit_follow = set.kit_follow > 1u ? 1u : set.kit_follow;
+    set.output = set.output >= NOUTS ? OUT_BOTH : set.output;
+    set.screen_out = set.screen_out ? 1u : 0u;
 }
 
 /* pattern i starts playing (the ISR at a bar line, or at once when stopped; a song's entry): its kit with it when it
@@ -559,7 +566,7 @@ static const param_t PP[NPAGES][4] = {
     {{"CLOCK OUT", 0, 1, K_ONOFF, 1, 0}, {"MIDI OUT", 0, 1, K_ONOFF, 1, 0},
      {"CPU LOAD", 0, 100, K_LOAD, 1, 0}, {"CPU PEAK", 0, 100, K_PEAK, 1, 0}},
     {{"KIT FOLLOWS PATTERN", 0, 1, K_ONOFF, 1, 0}, {"FACTORY RESTORE", 0, 0, K_ACT, 1, 0},
-     {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}},
+     {"OUTPUT", 0, NOUTS - 1, K_LIST, 1, OUT_NAME}, {"SCREEN OUT", 0, 1, K_ONOFF, 1, 0}},
 };
 
 static uint8_t mute_tmp, solo_tmp;               /* TRACK 2's MUTE / SOLO rows edit the pattern's flags through these */
@@ -595,7 +602,7 @@ static void *pv_ptr(uint32_t page, uint32_t row, uint32_t t, int *wide)
     case PG_GLO2: return row == 0 ? &set.clock_out : row == 1 ? &set.notes_out : row == 2 ? &cpu_now : &cpu_peak;
     case PG_GLO3: {
         static uint8_t none;
-        return row == 0 ? &set.kit_follow : row == 1 ? &none : 0;
+        return row == 0 ? &set.kit_follow : row == 1 ? &none : row == 2 ? &set.output : &set.screen_out;
     }
     }
     return 0;
